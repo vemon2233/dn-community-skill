@@ -5,6 +5,7 @@
 写操作的参数用 --json <文件> 或 stdin（UTF-8）传，中文不走命令行。
 """
 import argparse
+import base64
 import json
 import os
 import sys
@@ -93,7 +94,7 @@ def call(method, path, body=None, idem=None):
     }
     data = None
     if method == "POST":
-        data = json.dumps(body, ensure_ascii=False).encode("utf-8")
+        data = json.dumps(body, ensure_ascii=False, separators=(",", ":")).encode("utf-8")  # 紧凑 JSON，省 16 KiB 额度
         headers["Content-Type"] = "application/json"
         headers["Idempotency-Key"] = idem
     req = urllib.request.Request(origin + API + path, data=data, headers=headers, method=method)
@@ -178,6 +179,8 @@ def show_write(d, idem, dry):
         print(f"评论 {d['commentId']}  发在 {d['entryId']}")
     else:
         print(f"{d['entryId']}  [{d.get('kind')}/{d.get('category')}] {d.get('title') or ''}")
+        if d.get("imageCount"):
+            print(f"  配图 {d['imageCount']} 张")
         if "startsAt" in d:
             print(f"  {d['startsAt'][:16].replace('T', ' ')}  {d.get('location', '')}  {d.get('capacity')}")
     if d.get("url"):
@@ -225,7 +228,27 @@ def build_parser():
     s = sub.add_parser("setup", help="保存站点地址和 token 到 " + CONFIG)
     s.add_argument("--origin", help="https 根地址；省略则沿用已保存的站点")
     s.add_argument("--token", help="dn_agent_…；省略则只保存站点")
+    for name in ("create-event", "create-post"):
+        sub.choices[name].add_argument(
+            "--image", metavar="FILE", action="append", default=[],
+            help="本地图片 JPEG/PNG/WebP，可重复最多 3 张，每张 <1.5 MiB；首图为封面。需 images:upload 权限",
+        )
     return ap
+
+
+IMAGE_TYPES = {".jpg": "jpeg", ".jpeg": "jpeg", ".png": "png", ".webp": "webp"}
+IMAGE_MAX = 1572864  # 服务端：原文件小于 1.5 MiB
+
+
+def data_url(path):
+    ext = os.path.splitext(path)[1].lower()
+    if ext not in IMAGE_TYPES:
+        sys.exit(f"不支持的图片类型 {path}（只收 JPEG / PNG / WebP）")
+    size = os.path.getsize(path)
+    if size >= IMAGE_MAX:
+        sys.exit(f"{path} 有 {size} 字节，超过 1.5 MiB 上限")
+    with open(path, "rb") as f:
+        return f"data:image/{IMAGE_TYPES[ext]};base64," + base64.b64encode(f.read()).decode("ascii")
 
 
 def run(a):
@@ -268,6 +291,10 @@ def run(a):
         if a.dry_run:
             body["dryRun"] = True
         idem = a.idem or uuid.uuid4().hex
+        if getattr(a, "image", None):
+            body["images"] = list(body.get("images") or []) + [data_url(p) for p in a.image]
+            if len(body["images"]) > 3:
+                sys.exit("最多 3 张图片")
         if a.cmd in ("join", "leave"):
             body.pop("entryId", None)  # 编号在路径里，正文不能再带
         if a.cmd == "join":
@@ -290,6 +317,12 @@ def run(a):
         print(f"token 过期或被撤销：打开 {ORIGIN}/ 「我的 → Agent 授权 → 我的授权」查看；重建后运行 setup --token …", file=sys.stderr)
     elif status == 409 and "已更新" in str(data.get("error", "")):
         print(f"活动被改过：重新 event {a.entryId.strip()} 核对时间地点，用户确认后 join … --version <新版本>", file=sys.stderr)
+    elif status == 403 and "上传图片" in str(data.get("error", "")):
+        print(
+            f"需要 images:upload（且同时有 events:create / posts:create）。现有授权改不了权限："
+            f"打开 {ORIGIN}/ 「我的 → Agent 授权」新建一个勾了「上传图片」的 token，再运行 setup --token …",
+            file=sys.stderr,
+        )
     elif status == 403 and scope:
         # 服务端只说"没权限"，这里补上缺哪个、现在有哪些
         st, info = call("GET", "/me")
@@ -311,7 +344,7 @@ def run(a):
         can = [n for n, (_, _, _, s) in OPS.items() if s is None or s in have]
         lack = [f"{n}({s})" for n, (_, _, _, s) in OPS.items() if s and s not in have]
         print(f"成员 {data.get('name')}  授权 {data.get('agent')}  权限 {scopes or '无'}  到期 {bj(data.get('expiresAt'))}")
-        print(f"可用：{' '.join(can)}")
+        print(f"可用：{' '.join(can)}{'  可上传图片（--image）' if 'images:upload' in have else ''}")
         if lack:
             print(f"缺权限：{' '.join(lack)}（要用就去「Agent 授权」重建 token 勾上）")
     elif a.cmd in ("events", "posts"):

@@ -10,10 +10,10 @@
 |---|---|---|
 | `me` | 当前 token 是谁、哪些子命令可用、何时到期 | 有效授权 |
 | `events` / `event <id>` | 列活动 / 活动详情 + 评论 | `events:read` |
-| `create-event` | 发起活动 | `events:create` |
+| `create-event` | 发起活动，可配图 | `events:create`（配图另需 `images:upload`） |
 | `join <id>` / `leave <id>` | 报名 / 退出免费活动；`join` 可带 `--version N`，省略则脚本先读最新版 | `events:rsvp` |
 | `posts` / `post <id>` | 列话题动态 / 帖子详情 + 评论 | `posts:read` |
-| `create-post` | 发话题或动态 | `posts:create` |
+| `create-post` | 发话题或动态，可配图 | `posts:create`（配图另需 `images:upload`） |
 | `comment` | 评论 / 回复 | `comments:create` |
 
 Agent 只代表授权成员本人，没有管理员能力；付费活动只能看，报名 / 收退款要成员在网页上操作。
@@ -57,6 +57,7 @@ python3 scripts/dn_community.py <子命令> --json        # 原始 JSON
 ```
 
 - 列表：`--query 词`、`--limit 1..30`，活动加 `--past` 含已开始的
+- 配图：`--image 图.jpg` 可重复最多 3 张（JPEG / PNG / WebP，每张 <1.5 MiB，首图为封面），仅 `create-event` / `create-post`，token 需勾「上传图片」；读接口不返回图片
 - 写操作参数写成 JSON 文件，`--data 文件` 传入（或 stdin 重定向），中文不经过命令行：
 
 ```bash

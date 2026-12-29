@@ -128,6 +128,7 @@ def show_table(items):
                 f"  {it.get('location', '')}  {it['attendeeCount']}/{it['capacity']}  {fee_s}"
                 + ("  已报名" if it.get("joined") else "")
                 + ("  已取消" if it.get("cancelled") else "")
+                + (f"  已修改 v{it['version']}" if it.get("version") else "")
             )
         print(head)
         excerpt = (it.get("excerpt") or "").strip().splitlines()
@@ -144,6 +145,7 @@ def show_detail(d):
             f"  地点 {d.get('location', '')}  {d['attendeeCount']}/{d['capacity']}"
             f"  {'免费' if not fee else f'¥{fee / 100:.2f}'}  {'已报名' if d.get('joined') else '未报名'}"
             + ("  已取消" if d.get("cancelled") else "")
+            + (f"  已修改 v{d['version']}" if d.get("version") else "")
         )
     print(f"  发布 {bj_parse(d['createdAt'])}  赞 {d['likeCount']}  评 {d['commentCount']}  {d.get('url', '')}")
     print("  --- 正文 ---")
@@ -218,6 +220,7 @@ def build_parser():
         p.add_argument("--data", metavar="FILE", help="请求体 JSON 文件（UTF-8），- 读 stdin")
         p.add_argument("--dry-run", action="store_true", help="只预览不提交")
         p.add_argument("--idem", metavar="KEY", help="复用幂等键")
+    sub.choices["join"].add_argument("--version", type=int, metavar="N", help="活动版本；省略则先读最新版本再报名")
 
     s = sub.add_parser("setup", help="保存站点地址和 token 到 " + CONFIG)
     s.add_argument("--origin", help="https 根地址；省略则沿用已保存的站点")
@@ -267,9 +270,26 @@ def run(a):
         idem = a.idem or uuid.uuid4().hex
         if a.cmd in ("join", "leave"):
             body.pop("entryId", None)  # 编号在路径里，正文不能再带
+        if a.cmd == "join":
+            version = a.version
+            if version is None:
+                # 省略版本时服务端按 0 处理，活动被改过就 409；先读最新版，顺手把安排亮给 agent
+                st, ev = call("GET", "/events/" + urllib.parse.quote(a.entryId.strip(), safe=""))
+                if st != 200 or "error" in ev:
+                    print(f"读活动失败 HTTP {st}：{ev.get('error', ev)}", file=sys.stderr)
+                    sys.exit(1)
+                version = ev.get("version", 0)
+                print(
+                    f"按 v{version} 报名：{ev['startsAt'][:16].replace('T', ' ')}  {ev.get('location', '')}"
+                    f"  {ev['attendeeCount']}/{ev['capacity']}  {'免费' if not ev.get('feeFen') else '付费'}",
+                    file=sys.stderr,
+                )
+            body["version"] = version
     status, data = call(method, path, body, idem)
     if status == 401:
         print(f"token 过期或被撤销：打开 {ORIGIN}/ 「我的 → Agent 授权 → 我的授权」查看；重建后运行 setup --token …", file=sys.stderr)
+    elif status == 409 and "已更新" in str(data.get("error", "")):
+        print(f"活动被改过：重新 event {a.entryId.strip()} 核对时间地点，用户确认后 join … --version <新版本>", file=sys.stderr)
     elif status == 403 and scope:
         # 服务端只说"没权限"，这里补上缺哪个、现在有哪些
         st, info = call("GET", "/me")

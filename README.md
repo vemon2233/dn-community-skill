@@ -11,7 +11,7 @@
 | `me` | 当前 token 是谁、哪些子命令可用、何时到期 | 有效授权 |
 | `events` / `event <id>` | 列活动 / 活动详情 + 评论 | `events:read` |
 | `create-event` | 发起活动 | `events:create` |
-| `join <id>` / `leave <id>` | 报名 / 退出免费活动 | `events:rsvp` |
+| `join <id>` / `leave <id>` | 报名 / 退出免费活动；`join` 可带 `--version N`，省略则脚本先读最新版 | `events:rsvp` |
 | `posts` / `post <id>` | 列话题动态 / 帖子详情 + 评论 | `posts:read` |
 | `create-post` | 发话题或动态 | `posts:create` |
 | `comment` | 评论 / 回复 | `comments:create` |
